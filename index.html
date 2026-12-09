@@ -2,35 +2,29 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#faf7f1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#141518">
   <title>指尖情书 · Love Notes</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><div class="wrap mast">
-    <div class="brand"><span class="letter-icon" aria-hidden="true">💌</span><b>指尖情书</b><span class="brand-en" lang="en">Love Notes</span></div>
-    <button id="help" class="help"><span class="question">?</span>玩法说明</button>
-  </div></header>
-  <main class="wrap">
-    <section class="intro">
-      <div><h1>让指尖，<em>说爱你。</em></h1><p>用指尖轻碰拇指，把每一份心意送到画面中央。</p></div>
-      <button id="camera" class="camera"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="m15 10 6-3v10l-6-3z"/></svg><span>开启摄像头</span></button>
-    </section>
-    <section id="stage" aria-label="手势互动舞台">
-      <canvas id="art" aria-hidden="true"></canvas><video id="video" playsinline autoplay muted></video><canvas id="tracking" aria-hidden="true"></canvas>
-      <div id="fx" aria-hidden="true"></div>
-      <div class="stage-head"><span class="stage-tag"><i></i><span id="mode">预览模式</span></span><button id="full" title="全屏舞台" aria-label="全屏舞台"><svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button></div>
-      <div id="notice" role="status" hidden></div>
-      <div class="stage-bottom"><span class="frame-corner"></span><span id="caption">开启摄像头，或点击下方卡片体验</span><span class="frame-corner right"></span></div>
-    </section>
-    <section class="library" aria-labelledby="library-title">
-      <div class="section-title"><div class="library-name"><span class="flower" aria-hidden="true">✳</span><h2 id="library-title">手势卡片</h2></div><span class="tip">点击卡片即可预览</span></div>
-      <div id="hands"></div>
-    </section>
-    <footer><span lang="en">Love Notes</span><i>♡</i><span>指尖互动情书</span></footer>
+  <main id="stage" aria-label="指尖情书互动镜头">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="tracking" aria-hidden="true"></canvas>
+    <div id="fx" aria-hidden="true"></div>
+    <header>
+      <div class="status"><i aria-hidden="true"></i><span id="mode">启动镜头</span></div>
+      <div class="controls">
+        <button id="sound" hidden>开启声音</button>
+        <button id="camera"><span>取消启动</span></button>
+        <button id="help" class="icon" aria-label="玩法说明" title="玩法说明">?</button>
+        <button id="full" class="icon" aria-label="全屏舞台" title="全屏舞台"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
+      </div>
+    </header>
+    <div id="notice" role="status" hidden></div>
+    <p id="caption">允许使用摄像头后，画面会自动出现</p>
+    <dialog id="guide"><h2>玩法说明</h2><p>将手掌朝向镜头，用食指、中指、无名指或小指轻碰同手拇指。每个手指都有自己的惊喜，松开就能再碰一次。</p><button id="got">知道了</button></dialog>
+    <div class="sr" aria-live="polite" id="announcement"></div>
   </main>
-  <dialog id="guide"><button id="close" aria-label="关闭玩法说明">×</button><h2>玩法说明</h2><ol><li>点击「开启摄像头」，允许浏览器使用前置摄像头。</li><li>摊开手掌朝向镜头，让整只手入镜。每个指尖上方都会出现它对应的文字或符号。</li><li>用食指、中指、无名指或小指轻碰同手拇指，停留一瞬再分开。左右手可以同时触发。</li></ol><p>也可以点击八张手势卡片，直接预览每一种效果。</p><button id="got" class="camera">知道了</button></dialog>
-  <div class="sr" aria-live="polite" id="announcement"></div>
-  <script src="voice-clips.js"></script><script src="art.js"></script><script src="app.js"></script>
+  <script src="voice-clips.js"></script><script src="app.js"></script>
 </body></html>

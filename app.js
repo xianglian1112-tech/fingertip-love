@@ -8,33 +8,19 @@ const effects = [
   ['So','So','#526d92','#eaf0f8','#c3ddff'],['Much','Much','#766095','#f0eaf8','#e0ccff'],
   ['♥','爱心','#ae476a','#fbe8ef','#ff5787'],['♡','爱心雨','#ac3d62','#fae6ec','#ff5787']
 ];
-const handIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13V5.2a1.4 1.4 0 0 1 2.8 0V11 3.7a1.4 1.4 0 0 1 2.8 0V11 4.8a1.4 1.4 0 0 1 2.8 0V12 7.3a1.4 1.4 0 0 1 2.8 0v7.3c0 4.1-2.4 6.7-6.2 6.7-2.7 0-4.4-1.4-6.2-3.8l-3.2-4.4c-1.1-1.6.6-3.1 1.9-2z"/></svg>';
-const cards = [];
-for (let side=0; side<2; side++){
-  const group=document.createElement('div');group.className='group';
-  const name=side?'右手':'左手';
-  group.innerHTML='<h3 class="group-name">'+handIcon+name+' <small lang="en">'+(side?'Right hand':'Left hand')+'</small></h3><div class="cards"></div>';
-  for(let f=0;f<4;f++){
-    const i=side*4+f, [word,title,tint,tile]=effects[i];
-    const btn=document.createElement('button');btn.className='card';
-    btn.setAttribute('aria-label',name+fingers[f]+'，预览'+title);
-    btn.style.setProperty('--tint',tint);btn.style.setProperty('--tile',tile);
-    btn.innerHTML='<span class="word">'+word+'</span><span class="finger">'+fingers[f]+'</span>';
-    btn.onclick=()=>emit(i,stage.clientWidth*(side?.75:.25),stage.clientHeight*.72);
-    group.lastChild.append(btn);cards.push(btn);
-  }
-  $('hands').append(group);
-}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const timers=[];
 const spokenWords=['I','love','you',null,'so','much',null,null];
 const wordBuffers=new Map();
 let voiceContext, nextWordAt=0;
 function enableVoice(){
   const AudioEngine=window.AudioContext || window.webkitAudioContext;
   if(!AudioEngine)return;
-  voiceContext ??= new AudioEngine();
-  if(voiceContext.state==='suspended')voiceContext.resume().catch(()=>{});
+  if(!voiceContext){
+    voiceContext=new AudioEngine();
+    voiceContext.onstatechange=()=>{$('sound').hidden=voiceContext.state==='running'};
+  }
+  $('sound').hidden=voiceContext.state==='running';
+  if(voiceContext.state!=='running' && navigator.userActivation?.isActive!==false)voiceContext.resume().catch(()=>{});
 }
 function playWord(word){
   if(!word)return;
@@ -47,6 +33,7 @@ function playWord(word){
     }
     return;
   }
+  if(voiceContext.state!=='running')return;
   if(!wordBuffers.has(word)){
     const clip=voiceClips[word], bytes=atob(clip.pcm);
     const buffer=voiceContext.createBuffer(1,bytes.length/2,clip.rate);
@@ -104,8 +91,6 @@ function emit(i,x,y){
       }
     }
   }
-  cards[i].classList.add('active');clearTimeout(timers[i]);
-  timers[i]=setTimeout(()=>cards[i].classList.remove('active'),650);
   $('announcement').textContent=(i<4?'左手':'右手')+fingers[i%4]+'，'+title;
 }
 
@@ -169,7 +154,7 @@ function drawHands(result,now){
     overlay.width=Math.round(w*dpr);overlay.height=Math.round(h*dpr);
   }
   pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);
-  const scale=Math.min(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;
+  const scale=Math.max(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;
   for(let hand=0;hand<result.landmarks.length;hand++){
     const landmarks=result.landmarks[hand];
     // Tasks Vision labels the source frame. Mirroring applies only to display coordinates.
@@ -188,17 +173,9 @@ function drawHands(result,now){
     pen.strokeStyle=silver;pen.lineWidth=2.5;pen.stroke();
     pen.strokeStyle='#687381';pen.lineWidth=1.2;pen.fillStyle='#eff3f7';
     for(const p of points){pen.beginPath();pen.arc(p.x,p.y,3.6,0,Math.PI*2);pen.fill();pen.stroke()}
-    pen.font='italic bold 21px Georgia, serif';pen.textAlign='center';pen.lineJoin='round';
-    for(let f=0;f<4;f++){
-      const p=points[tips[f]],id=side*4+f,label=effects[id][0];
-      if(gates[side].near===f || gates[side].held===f){
-        pen.beginPath();pen.arc(p.x,p.y,8,0,2*Math.PI);
-        pen.strokeStyle=effects[id][4];pen.lineWidth=2.5;pen.stroke();
-      }
-      const x=Math.max(28,Math.min(w-28,p.x)),y=Math.max(23,p.y-12);
-      pen.strokeStyle='#271622e6';pen.lineWidth=4;pen.strokeText(label,x,y);
-      pen.fillStyle=effects[id][4];pen.fillText(label,x,y);
-      if(chosen===f)emit(id,x,y);
+    if(chosen>=0){
+      const p=points[tips[chosen]];
+      emit(side*4+chosen,Math.max(28,Math.min(w-28,p.x)),Math.max(23,p.y-12));
     }
   }
   const caption=result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
@@ -212,7 +189,7 @@ function stop(){
   stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
   detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;lastRun=0;
   stage.classList.remove('live');pen.clearRect(0,0,overlay.width,overlay.height);
-  buttonText('开启摄像头');$('mode').textContent='预览模式';$('caption').textContent='开启摄像头，或点击下方卡片体验';
+  buttonText('开启摄像头');$('mode').textContent='镜头已关闭';$('caption').textContent='点「开启摄像头」重新进入镜头';
 }
 function loop(now){
   if(!stream)return;
@@ -224,9 +201,8 @@ function loop(now){
   frame=requestAnimationFrame(loop);
 }
 async function start(){
-  enableVoice();
   notice('');const ticket=++epoch;loading=true;buttonText('取消启动');
-  $('mode').textContent='等待授权';
+  $('mode').textContent='等待授权';$('caption').textContent='允许使用摄像头后，画面会自动出现';
   let phase='camera';
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('insecure');
@@ -235,6 +211,7 @@ async function start(){
     stream=source;source.getVideoTracks()[0].onended=()=>{if(ticket===epoch){stop();notice('摄像头连接已结束，可重新开启。')}};
     video.srcObject=source;await video.play();if(ticket!==epoch)return;
     stage.classList.add('live');$('mode').textContent='加载手部追踪';$('caption').textContent='正在准备手部识别模型…';
+    enableVoice();
     phase='model';
     const base=new URL('./',location.href).href;
     const {FilesetResolver,HandLandmarker}=await import(base+'vision_bundle.mjs');
@@ -250,13 +227,18 @@ async function start(){
     if(ticket!==epoch)return;stop();
     notice(phase==='model'?'手部模型加载失败，请使用新版 Chrome 或 Edge 重试。':
       e.name==='NotAllowedError'?'请在浏览器的网站权限中允许使用摄像头，再重新开启。':
-      e.name==='NotFoundError'?'未找到摄像头。连接摄像头后可以重试，也可以点击卡片体验。':
+      e.name==='NotFoundError'?'未找到摄像头。连接后，点「开启摄像头」重试。':
       e.message==='insecure'?'请通过 HTTPS 或本机地址打开网页以使用摄像头。':'摄像头暂时不可用。请检查是否正被其他应用占用。');
   }
 }
 $('camera').onclick=()=>{if(loading||stream){stop();notice('')}else start()};
 window.addEventListener('pagehide',stop);
 $('help').onclick=()=>$('guide').showModal();
-$('close').onclick=$('got').onclick=()=>$('guide').close();
+$('got').onclick=()=>$('guide').close();
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await stage.requestFullscreen()}catch{notice('当前浏览器不支持舞台全屏。')}};
 document.addEventListener('fullscreenchange',()=>{const t=document.fullscreenElement?'退出全屏':'全屏舞台';$('full').title=t;$('full').setAttribute('aria-label',t)});
+
+$('sound').onclick=enableVoice;
+document.addEventListener('click',()=>{if(voiceContext && voiceContext.state!=='running')enableVoice()});
+window.addEventListener('pageshow',event=>{if(event.persisted && !stream && !loading)start()});
+start();
