@@ -113,7 +113,10 @@ function contact(side,distances,now){
   if(g.near>=0 && nearest>=0 && distances[g.near]<=entryLimit[g.near] && distances[g.near]<=distances[nearest]+.035)nearest=g.near;
   if(g.held>=0){
     const oldGap=distances[g.held];
-    const switched=nearest>=0 && nearest!==g.held && oldGap>entryLimit[g.held] && oldGap-distances[nearest]>(left?.10:.13);
+    const newInnerFinger=left && (nearest===1 || nearest===2);
+    const switched=nearest>=0 && nearest!==g.held && (
+      (oldGap>entryLimit[g.held] && oldGap-distances[nearest]>(left?.10:.13)) ||
+      (newInnerFinger && oldGap>.28 && oldGap-distances[nearest]>.18));
     if(!switched){
       if(oldGap<entryLimit[g.held]+(left?.08:.12)){g.releaseAt=null;return -1}
       if(g.releaseAt===null)g.releaseAt=now;
@@ -150,6 +153,91 @@ function pinchDistances(points,world){
   // Keep a 3D distance floor so merely crossing fingers in projection doesn't count.
   return spatialGap.map((d,f)=>Math.min(d,Math.max(.60*d,.65*imageGap[f]+.35*d)));
 }
+// Compare the bend of each finger, independent of palm size and image rotation.
+function fingerBends(hand){
+  const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.z??0)-(b.z??0));
+  return tips.map(t=>{
+    const chain=length(hand[t-3],hand[t-2])+length(hand[t-2],hand[t-1])+length(hand[t-1],hand[t]);
+    return Math.max(0,1-length(hand[t-3],hand[t])/Math.max(.00001,chain));
+  });
+}
+const calKey='fingertip-left-poses-v1';
+function loadProfile(){
+  try{
+    const data=JSON.parse(localStorage.getItem(calKey));
+    if(['Left','Right'].includes(data?.label) && data.poses?.length===3 &&
+        data.poses.every(v=>Array.isArray(v)&&v.length===8&&v.every(Number.isFinite)))return data;
+  }catch{}
+  return null;
+}
+let leftProfile=loadProfile(),training=null,waitForOpen=false;
+const stepNames=['张开左手，分开五指','用左手中指碰拇指','用左手无名指碰拇指'];
+function poseError(a,b){
+  // Clip distant fingers' gaps so one stretched pinky cannot dominate the match.
+  return Math.sqrt(a.reduce((sum,n,i)=>{
+    const delta=i<4?Math.min(n,1.3)-Math.min(b[i],1.3):1.6*(n-b[i]);
+    return sum+delta*delta;
+  },0)/8);
+}
+function leftScores(gaps,bends,profile){
+  const scores=gaps.slice();
+  for(const f of [1,2]){
+    const other=Math.max(...bends.filter((_,i)=>i!==f));
+    const bendLead=Math.max(0,Math.min(1,(bends[f]-other)/.30));
+    if(gaps[f]<.64)scores[f]-=.18*bendLead;
+  }
+  if(profile){
+    const pose=gaps.concat(bends);
+    const errors=profile.poses.map(ref=>poseError(pose,ref));
+    const f=errors[1]<=errors[2]?1:2;
+    if(errors[f]<.19 && errors[f]+.045<Math.min(errors[0],errors[3-f]) &&
+       gaps[f]<profile.poses[f][f]+.16){
+      // The calibrated finger wins even if its neighbour is also curled.
+      for(let j=0;j<4;j++)scores[j]=j===f?.06:Math.max(.34,scores[j]);
+    }
+  }
+  return scores;
+}
+function endTraining(){
+  training=null;$('calibration').hidden=true;$('caption').hidden=false;
+  gates=[fresh(),fresh()];
+}
+function observePose(pose,label,now){
+  const samples=training.samples;
+  if(!pose || (samples.length && (now-samples.at(-1).time>360 || poseError(pose,samples[0].pose)>.12)))samples.length=0;
+  if(pose){
+    samples.push({pose,label,time:now});
+    while(samples.length>1 && now-samples[0].time>500)samples.shift();
+  }
+  const ready=samples.length>=3 && now-samples[0].time>=160;
+  $('capture').disabled=!ready;
+}
+$('calibrate').onclick=()=>{
+  notice('');training={poses:[],samples:[]};$('capture').disabled=true;
+  $('calibration').hidden=false;$('caption').hidden=true;$('cal-step').textContent='1 / 3 · '+stepNames[0];
+};
+$('cancel-cal').onclick=endTraining;
+$('capture').onclick=()=>{
+  if(!training || $('capture').disabled)return;
+  const samples=training.samples;
+  if(!samples.length || performance.now()-samples.at(-1).time>450)return;
+  const pose=samples[0].pose.map((_,i)=>samples.reduce((sum,s)=>sum+s.pose[i],0)/samples.length);
+  const step=training.poses.length;
+  if(step===0 && pose.slice(0,4).some(v=>v<.48)){
+    $('cal-step').textContent='请把拇指与其他四指张开，再记一次';return;
+  }
+  if(step>0 && (poseError(pose,training.poses[0])<.10 ||
+     (step===2 && poseError(pose,training.poses[1])<.09) ||
+     (pose[step]>training.poses[0][step]-.10 && pose[step+4]<training.poses[0][step+4]+.08))){
+    $('cal-step').textContent=stepNames[step]+'，保持住再记一次';return;
+  }
+  if(step===0)training.label=samples.filter(s=>s.label==='Right').length>samples.length/2?'Right':'Left';
+  training.poses.push(pose);training.samples=[];$('capture').disabled=true;
+  if(step<2){$('cal-step').textContent=(step+2)+' / 3 · '+stepNames[step+1];return}
+  leftProfile={label:training.label,poses:training.poses};
+  try{localStorage.setItem(calKey,JSON.stringify(leftProfile))}catch{}
+  endTraining();waitForOpen=true;
+};
 function drawHands(result,now){
   const w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
   if(overlay.width!==Math.round(w*dpr)||overlay.height!==Math.round(h*dpr)){
@@ -157,13 +245,24 @@ function drawHands(result,now){
   }
   pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);
   const scale=Math.max(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;
+  if(training && result.landmarks.length!==1)observePose(null,null,now);
   for(let hand=0;hand<result.landmarks.length;hand++){
     const landmarks=result.landmarks[hand];
     // Tasks Vision labels the source frame. Mirroring applies only to display coordinates.
-    const side=result.handedness[hand][0].categoryName==='Right'?1:0;
+    const label=result.handedness[hand][0].categoryName;
+    const side=label===(leftProfile?.label??'Left')?0:1;
     const points=landmarks.map(p=>({x:(w-vw)/2+(1-p.x)*vw,y:(h-vh)/2+p.y*vh}));
     const world=result.worldLandmarks?.[hand];
-    const chosen=contact(side,pinchDistances(points,world),now);
+    const gaps=pinchDistances(points,world);
+    let chosen=-1;
+    if(training){
+      if(result.landmarks.length===1)observePose(gaps.concat(fingerBends(world??points)),label,now);
+    }else if(side===0){
+      const bends=fingerBends(world??points);
+      if(waitForOpen){
+        if(poseError(gaps.concat(bends),leftProfile.poses[0])<.20 || Math.min(...gaps)>.68)waitForOpen=false;
+      }else chosen=contact(0,leftScores(gaps,bends,leftProfile),now);
+    }else chosen=contact(1,gaps,now);
     const xs=points.map(p=>p.x);
     const silver=pen.createLinearGradient(Math.min(...xs),0,Math.max(...xs)+1,0);
     silver.addColorStop(0,'#a3adb8');silver.addColorStop(.42,'#f8fafc');
@@ -180,13 +279,14 @@ function drawHands(result,now){
       emit(side*4+chosen,Math.max(28,Math.min(w-28,p.x)),Math.max(23,p.y-12));
     }
   }
-  const caption=result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
+  const caption=waitForOpen?'已校准，请张开左手后再轻碰':result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
   if($('caption').textContent!==caption)$('caption').textContent=caption;
 }
 let detector,stream,frame=0,epoch=0,lastTime=-1,lastRun=0,loading=false;
 function notice(s){$('notice').textContent=s;$('notice').hidden=!s}
 function buttonText(s){$('camera').querySelector('span').textContent=s}
 function stop(){
+  endTraining();waitForOpen=false;$('calibrate').hidden=true;
   epoch++;loading=false;cancelAnimationFrame(frame);
   stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
   detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;lastRun=0;
@@ -224,7 +324,7 @@ async function start(){
     try{model=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...options.baseOptions,delegate:'GPU'}})}
     catch{if(ticket!==epoch)return;model=await HandLandmarker.createFromOptions(files,options)}
     if(ticket!==epoch){model.close();return}
-    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';frame=requestAnimationFrame(loop);
+    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';$('calibrate').hidden=false;frame=requestAnimationFrame(loop);
   }catch(e){
     if(ticket!==epoch)return;stop();
     notice(phase==='model'?'手部模型加载失败，请使用新版 Chrome 或 Edge 重试。':
