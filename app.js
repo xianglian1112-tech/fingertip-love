@@ -4,7 +4,7 @@ const pen = overlay.getContext('2d');
 const fingers = ['食指','中指','无名指','小指'];
 const effects = [
   ['I','I','var(--sky)'],['Love','Love','var(--blush)'],
-  ['U','U','var(--sky)'],['💋','飞吻','var(--blush)'],
+  ['U','U','var(--sky)'],['♥','蓝色爱心','var(--sky)'],
   ['Yes','Yes','var(--sky)'],['No','No','var(--blush)'],
   ['♥','爱心','var(--blush)'],['♡','爱心雨','var(--blush)']
 ];
@@ -53,7 +53,6 @@ function playWord(word){
 }
 function animateNode(className,text,color,x,y,frames,options){
   const n=document.createElement('span');n.className=className;n.textContent=text;
-  if(text==='💋')n.classList.add('kiss');
   n.style.color=color;n.style.left=x+'px';n.style.top=y+'px';
   $('fx').append(n);
   const anim=n.animate(frames,options);anim.onfinish=()=>n.remove();anim.oncancel=()=>n.remove();
@@ -71,9 +70,10 @@ function emit(i,x,y){
     {transform:offset(.98,dx,dy),opacity:1,offset:.78},
     {transform:offset(.98,dx,dy-12),opacity:0}
   ];
-  animateNode(i>=6?'flying big-heart':'flying',word,color,reduced.matches?endX:x,reduced.matches?endY:y,frames,{duration:1550,easing:'ease-out'});
-  if(!reduced.matches){
-    const mixedRain=i===4, rain=mixedRain||i===7, kiss=i===3, count=rain?24:kiss?6:12;
+  const flightClass=i===3?'flying big-heart blue-heart':i>=6?'flying big-heart':'flying';
+  animateNode(flightClass,word,color,reduced.matches?endX:x,reduced.matches?endY:y,frames,{duration:1550,easing:'ease-out'});
+  if(!reduced.matches && i!==3){
+    const mixedRain=i===4, rain=mixedRain||i===7, count=rain?24:12;
     for(let n=0;n<count;n++){
       const a=Math.random()*Math.PI*2, radius=(.12+Math.random()*.24)*Math.min(w,h);
       const bx=rain?w*(.05+Math.random()*.90):endX,by=rain?-30:endY;
@@ -87,7 +87,7 @@ function emit(i,x,y){
           {opacity:1,offset:.84},{transform:offset(size,ex,ey+24),opacity:0}
         ],{duration:1700+Math.random()*450,delay:Math.random()*620,fill:'backwards',easing:'linear'});
       }else{
-        animateNode('spark',kiss?'💋':i===6?'♡':'·',color,bx,by,[
+        animateNode('spark',i===6?'♡':'·',color,bx,by,[
           {transform:offset(.3,0,0),opacity:0},{opacity:1,offset:.12},
           {transform:offset(.5+Math.random()*.7,ex,ey),opacity:0}
         ],{duration:920,delay:460+Math.random()*200,fill:'backwards',easing:'ease-out'});
@@ -104,9 +104,9 @@ function emit(i,x,y){
 const tips=[8,12,16,20];
 const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
 const contactLimits=[[.41,.46,.42,.42],[.35,.40,.36,.36]];
-const fresh=()=>({held:-1,near:-1,since:0,lastSeen:-Infinity,releaseAt:null,previous:[]});
+const fresh=()=>({held:-1,near:-1,since:0,lastSeen:-Infinity,releaseAt:null,previous:[],heldMin:Infinity,openPeak:0});
 let gates=[fresh(),fresh()];
-function contact(side,distances,now,quickFinger=-1){
+function contact(side,distances,now,quickFinger=-1,raw=distances){
   const left=side===0,entryLimit=contactLimits[side];
   if(now-gates[side].lastSeen>370)gates[side]=fresh();
   const g=gates[side], previous=g.previous, gap=now-g.lastSeen;
@@ -118,6 +118,15 @@ function contact(side,distances,now,quickFinger=-1){
   if(g.near>=0 && nearest>=0 && distances[g.near]<=entryLimit[g.near] && distances[g.near]<=distances[nearest]+.035)nearest=g.near;
   if(g.held>=0){
     const oldGap=distances[g.held];
+    // A small but distinct opening and closing can be a second tap even inside the entry radius.
+    if(left && (g.held===1 || g.held===2)){
+      const separation=raw[g.held];
+      g.heldMin=Math.min(g.heldMin,separation);
+      if(separation>=g.heldMin+.15)g.openPeak=Math.max(g.openPeak,separation);
+      if(nearest===g.held && g.openPeak-separation>=.13 && separation<=entryLimit[nearest]){
+        g.heldMin=separation;g.openPeak=0;g.releaseAt=null;return nearest;
+      }
+    }
     const newInnerFinger=left && (nearest===1 || nearest===2);
     const switched=nearest>=0 && nearest!==g.held && (
       (oldGap>entryLimit[g.held] && oldGap-distances[nearest]>(left?.10:.13)) ||
@@ -134,7 +143,7 @@ function contact(side,distances,now,quickFinger=-1){
   // A decisive closing motion can land in just one captured frame.
   const quickTap=gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<(left?.30:.22);
   if(nearest!==quickFinger && !quickTap && now-g.since<(left?14:22))return -1;
-  g.held=nearest;g.near=-1;return nearest;
+  g.held=nearest;g.heldMin=raw[nearest];g.openPeak=0;g.near=-1;return nearest;
 }
 
 function pinchDistances(points,world,side){
@@ -142,12 +151,25 @@ function pinchDistances(points,world,side){
   const pad=(tip,joint,part)=>({x:tip.x+(joint.x-tip.x)*part,y:tip.y+(joint.y-tip.y)*part,
     z:(tip.z??0)+((joint.z??0)-(tip.z??0))*part});
   const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.z??0)-(b.z??0));
+  const distanceToPad=(point,tip,joint,part)=>{
+    const dx=joint.x-tip.x,dy=joint.y-tip.y,dz=(joint.z??0)-(tip.z??0);
+    const dot=(point.x-tip.x)*dx+(point.y-tip.y)*dy+((point.z??0)-(tip.z??0))*dz;
+    const along=Math.max(0,Math.min(part,dot/Math.max(1e-12,dx*dx+dy*dy+dz*dz)));
+    return gap(point,pad(tip,joint,along));
+  };
   const measure=hand=>{
     const palm=Math.max(gap(hand[5],hand[17]),.85*gap(hand[0],hand[9]),.0001);
     const thumbPad=pad(hand[4],hand[3],.20);
     return tips.map((t,f)=>{
       const inner=side===0 && (f===1 || f===2);
-      const fingerPad=pad(hand[t],hand[t-1],inner?.45:.22);
+      if(inner){
+        const thumb=hand[4],finger=hand[t],thumbBase=pad(thumb,hand[3],.45);
+        const separation=Math.min(distanceToPad(thumb,finger,hand[t-1],.70),
+          distanceToPad(thumbBase,finger,hand[t-1],.70),distanceToPad(finger,thumb,hand[3],.45),
+          distanceToPad(pad(finger,hand[t-1],.70),thumb,hand[3],.45));
+        return Math.min(gap(thumb,finger),separation+.025*palm)/palm;
+      }
+      const fingerPad=pad(hand[t],hand[t-1],.22);
       const padGap=Math.min(gap(thumbPad,hand[t]),gap(hand[4],fingerPad),gap(thumbPad,fingerPad));
       return Math.min(gap(hand[4],hand[t])/palm,padGap/palm+.025);
     });
@@ -170,7 +192,7 @@ function fingerBends(hand){
 // Keep only a short window of the current left hand; no enrollment or saved pose.
 let leftMotion=[];
 function leftContact(gaps,bends,now){
-  leftMotion=leftMotion.filter(sample=>now>sample.time && now-sample.time<=150);
+  leftMotion=leftMotion.filter(sample=>now>sample.time && now-sample.time<=210);
   const scores=gaps.slice();
   let quickFinger=-1;
   for(const f of [1,2]){
@@ -186,12 +208,15 @@ function leftContact(gaps,bends,now){
     }
     // Prioritise the finger that actually moves to the thumb over a curled neighbour.
     scores[f]-=Math.min(.18,.62*extraBend)+Math.min(.12,.38*closingLead);
-    if(gaps[f]<.49 && closing>.18 && (closingLead>.09 || extraBend>.15) &&
+    const isolated=peers.every(j=>gaps[j]>gaps[f]+.12);
+    const lightTap=isolated && closing>.065 && gaps[f]<contactLimits[0][f]+.09;
+    if(lightTap)scores[f]=Math.min(scores[f],contactLimits[0][f]-.01);
+    if((lightTap || (gaps[f]<.49 && closing>.18 && (closingLead>.09 || extraBend>.15))) &&
        (quickFinger<0 || scores[f]<scores[quickFinger]))quickFinger=f;
   }
   leftMotion.push({time:now,gaps});
   const clearTap=quickFinger>=0 && scores.every((s,i)=>i===quickFinger || s>scores[quickFinger]+.08);
-  return contact(0,scores,now,clearTap?quickFinger:-1);
+  return contact(0,scores,now,clearTap?quickFinger:-1,gaps);
 }
 function drawHands(result,now){
   const w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
@@ -240,25 +265,33 @@ function drawHands(result,now){
   const caption=result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
   if($('caption').textContent!==caption)$('caption').textContent=caption;
 }
-let detector,stream,frame=0,epoch=0,lastTime=-1,lastRun=0,loading=false;
+let detector,stream,frame=0,epoch=0,lastTime=-1,loading=false;
+function nextFrame(){
+  frame=video.requestVideoFrameCallback?video.requestVideoFrameCallback(loop):requestAnimationFrame(loop);
+}
+function cancelFrame(){
+  if(video.requestVideoFrameCallback)video.cancelVideoFrameCallback(frame);
+  else cancelAnimationFrame(frame);
+}
 function notice(s){$('notice').textContent=s;$('notice').hidden=!s}
 function buttonText(s){$('camera').querySelector('span').textContent=s}
 function stop(){
   leftMotion=[];
-  epoch++;loading=false;cancelAnimationFrame(frame);
+  epoch++;loading=false;cancelFrame();
   stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-  detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;lastRun=0;
+  detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;
   stage.classList.remove('live');pen.clearRect(0,0,overlay.width,overlay.height);
   buttonText('开启摄像头');$('mode').textContent='镜头已关闭';$('caption').textContent='点「开启摄像头」重新进入镜头';
 }
-function loop(now){
+function loop(now,metadata){
   if(!stream)return;
-  if(video.readyState>=2 && video.currentTime!==lastTime && now-lastRun>=32){
-    lastTime=video.currentTime;lastRun=now;
+  const time=metadata?.mediaTime??video.currentTime;
+  if(video.readyState>=2 && time!==lastTime){
+    lastTime=time;
     try{drawHands(detector.detectForVideo(video,now),now)}
     catch{stop();notice('追踪已中断，请重新开启摄像头。');return}
   }
-  frame=requestAnimationFrame(loop);
+  nextFrame();
 }
 async function start(){
   notice('');const ticket=++epoch;loading=true;buttonText('取消启动');
@@ -282,7 +315,7 @@ async function start(){
     try{model=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...options.baseOptions,delegate:'GPU'}})}
     catch{if(ticket!==epoch)return;model=await HandLandmarker.createFromOptions(files,options)}
     if(ticket!==epoch){model.close();return}
-    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';frame=requestAnimationFrame(loop);
+    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';nextFrame();
   }catch(e){
     if(ticket!==epoch)return;stop();
     notice(phase==='model'?'手部模型加载失败，请使用新版 Chrome 或 Edge 重试。':

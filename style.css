@@ -24,5 +24,4 @@ dialog{max-width:min(370px,90vw);border:1px solid #55565a;background:#202226;col
 .spark{text-shadow:0 0 6px currentColor}
 .big-heart{font-size:clamp(76px,11vw,138px);-webkit-text-stroke:1px #ffecf3}
 .rain-heart{font:700 clamp(34px,5vw,54px)/1 Georgia,serif;-webkit-text-stroke:1px #fff3f6;text-shadow:0 2px 4px #33425b,0 0 11px #ffe4ed66}
-.kiss{font-size:clamp(54px,8vw,95px);width:1.12em;height:.8em;color:transparent!important;background:linear-gradient(155deg,#fff1f4,var(--blush) 48%,#edbbcd);mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 70'%3E%3Cpath d='M3 32C19 27 27 4 41 11Q47 13 51 18Q59 7 67 10C78 11 86 23 98 27C77 30 67 38 55 35Q49 32 43 35C29 40 18 32 3 32ZM6 36C25 39 34 44 48 39Q53 36 58 39C72 40 85 32 95 31C75 55 65 64 48 61C28 61 19 47 6 36Z'/%3E%3C/svg%3E") center/contain no-repeat;text-shadow:none}
-.spark.kiss{font-size:22px}
+.blue-heart{font-style:normal;-webkit-text-stroke:1px #e3f4ff;text-shadow:0 2px 6px #234460,0 0 20px var(--sky)}
