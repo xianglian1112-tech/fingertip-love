@@ -108,7 +108,6 @@ const fresh=()=>({held:-1,near:-1,since:0,lastSeen:-Infinity,releaseAt:null,prev
 let gates=[fresh(),fresh()];
 function contact(side,distances,now,quickFinger=-1,raw=distances){
   const left=side===0,entryLimit=contactLimits[side];
-  if(now-gates[side].lastSeen>370)gates[side]=fresh();
   const g=gates[side], previous=g.previous, gap=now-g.lastSeen;
   g.lastSeen=now;g.previous=distances;
   let nearest=-1;
@@ -141,7 +140,8 @@ function contact(side,distances,now,quickFinger=-1,raw=distances){
   if(nearest!==g.near){g.near=nearest;g.since=now}
   if(nearest<0)return -1;
   // A decisive closing motion can land in just one captured frame.
-  const quickTap=gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<(left?.30:.22);
+  const distinct=raw[nearest]<.23 && raw.every((d,f)=>f===nearest || d>raw[nearest]+.12);
+  const quickTap=distinct || (gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<(left?.30:.22));
   if(nearest!==quickFinger && !quickTap && now-g.since<(left?14:22))return -1;
   g.held=nearest;g.heldMin=raw[nearest];g.openPeak=0;g.near=-1;return nearest;
 }
@@ -225,11 +225,13 @@ function drawHands(result,now){
   }
   pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);
   const scale=Math.max(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;
+  const visible=[false,false];
   for(let hand=0;hand<result.landmarks.length;hand++){
     const landmarks=result.landmarks[hand];
     // Tasks Vision labels the source frame. Mirroring applies only to display coordinates.
     const label=result.handedness[hand][0].categoryName;
     const side=label==='Left'?0:1;
+    visible[side]=true;
     const points=landmarks.map(p=>({x:(w-vw)/2+(1-p.x)*vw,y:(h-vh)/2+p.y*vh}));
     const world=result.worldLandmarks?.[hand];
     const gaps=pinchDistances(points,world,side);
@@ -262,37 +264,49 @@ function drawHands(result,now){
       emit(side*4+chosen,Math.max(28,Math.min(w-28,p.x)),Math.max(23,p.y-12));
     }
   }
+  for(let side=0;side<2;side++){
+    if(!visible[side] && gates[side].lastSeen!==-Infinity && now-gates[side].lastSeen>370){
+      gates[side]=fresh();
+      if(side===0)leftMotion=[];
+    }
+  }
   const caption=result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
   if($('caption').textContent!==caption)$('caption').textContent=caption;
 }
-let detector,stream,frame=0,epoch=0,lastTime=-1,loading=false;
-function nextFrame(){
-  frame=video.requestVideoFrameCallback?video.requestVideoFrameCallback(loop):requestAnimationFrame(loop);
-}
-function cancelFrame(){
-  if(video.requestVideoFrameCallback)video.cancelVideoFrameCallback(frame);
-  else cancelAnimationFrame(frame);
-}
+let detector,stream,frame=0,epoch=0,lastTime=-1,lastCount=-1,lastProgress=0,stalled=false,loading=false;
+function nextFrame(delay=0){frame=setTimeout(loop,delay)}
+function cancelFrame(){clearTimeout(frame)}
 function notice(s){$('notice').textContent=s;$('notice').hidden=!s}
 function buttonText(s){$('camera').querySelector('span').textContent=s}
 function stop(){
   leftMotion=[];
   epoch++;loading=false;cancelFrame();
   stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-  detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;
+  detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;lastCount=-1;stalled=false;
   stage.classList.remove('live');pen.clearRect(0,0,overlay.width,overlay.height);
   buttonText('开启摄像头');$('mode').textContent='镜头已关闭';$('caption').textContent='点「开启摄像头」重新进入镜头';
 }
-function loop(now,metadata){
-  if(!stream)return;
-  const time=metadata?.mediaTime??video.currentTime;
-  if(video.readyState>=2 && time!==lastTime){
-    lastTime=time;
+function loop(){
+  if(!stream || !detector)return;
+  const now=performance.now(),time=video.currentTime;
+  const count=video.getVideoPlaybackQuality?.()?.totalVideoFrames??-1;
+  if(!video.paused && video.readyState>=2 && (time!==lastTime || count!==lastCount)){
+    lastTime=time;lastCount=count;
     try{drawHands(detector.detectForVideo(video,now),now)}
     catch{stop();notice('追踪已中断，请重新开启摄像头。');return}
+    lastProgress=performance.now();
+    if(stalled){stalled=false;notice('');$('mode').textContent='实时追踪'}
+  }else if(!stalled && !document.hidden && now-lastProgress>3000){
+    stalled=true;gates=[fresh(),fresh()];leftMotion=[];
+    pen.clearRect(0,0,overlay.width,overlay.height);
+    $('mode').textContent='等待新画面';$('caption').textContent='摄像头画面恢复后会继续识别';
+    notice('摄像头画面暂停了。可以关闭再开启摄像头；在微信中也可以点右上角「…」，用手机浏览器打开。');
   }
-  nextFrame();
+  nextFrame(Math.max(4,32-(performance.now()-now)));
 }
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden && stream){lastProgress=performance.now();if(video.paused)video.play().catch(()=>{})}
+});
 async function start(){
   notice('');const ticket=++epoch;loading=true;buttonText('取消启动');
   $('mode').textContent='等待授权';$('caption').textContent='允许使用摄像头后，画面会自动出现';
@@ -315,7 +329,7 @@ async function start(){
     try{model=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...options.baseOptions,delegate:'GPU'}})}
     catch{if(ticket!==epoch)return;model=await HandLandmarker.createFromOptions(files,options)}
     if(ticket!==epoch){model.close();return}
-    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';nextFrame();
+    detector=model;loading=false;lastProgress=performance.now();buttonText('关闭摄像头');$('mode').textContent='实时追踪';nextFrame();
   }catch(e){
     if(ticket!==epoch)return;stop();
     notice(phase==='model'?'手部模型加载失败，请使用新版 Chrome 或 Edge 重试。':
