@@ -3,10 +3,10 @@ const stage = $('stage'), video = $('video'), overlay = $('tracking');
 const pen = overlay.getContext('2d');
 const fingers = ['食指','中指','无名指','小指'];
 const effects = [
-  ['I','I','#ad4854','#fae9e8','#ffd0cc'],['Love','Love','#af533e','#fbece0','#ffc5ab'],
-  ['U','U','#785784','#f2eaf4','#e5c3ff'],['💋','飞吻','#ae2949','#fbe4e6','#ee4164'],
-  ['So','So','#526d92','#eaf0f8','#c3ddff'],['Much','Much','#766095','#f0eaf8','#e0ccff'],
-  ['♥','爱心','#ae476a','#fbe8ef','#ff5787'],['♡','爱心雨','#ac3d62','#fae6ec','#ff5787']
+  ['I','I','var(--sky)'],['Love','Love','var(--blush)'],
+  ['U','U','var(--sky)'],['💋','飞吻','var(--blush)'],
+  ['So','So','var(--sky)'],['Much','Much','var(--blush)'],
+  ['♥','爱心','var(--blush)'],['♡','爱心雨','var(--blush)']
 ];
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const spokenWords=['I','love','you',null,'so','much',null,null];
@@ -53,12 +53,13 @@ function playWord(word){
 }
 function animateNode(className,text,color,x,y,frames,options){
   const n=document.createElement('span');n.className=className;n.textContent=text;
+  if(text==='💋')n.classList.add('kiss');
   n.style.color=color;n.style.left=x+'px';n.style.top=y+'px';
   $('fx').append(n);
   const anim=n.animate(frames,options);anim.onfinish=()=>n.remove();anim.oncancel=()=>n.remove();
 }
 function emit(i,x,y){
-  const [word,title,,,color]=effects[i];
+  const [word,title,color]=effects[i];
   playWord(spokenWords[i]);
   const w=stage.clientWidth,h=stage.clientHeight,endX=w*(i<4?.465:.535),endY=h*.49;
   const offset=(scale,dx,dy)=>'translate(-50%, -50%) translate('+dx+'px,'+dy+'px) scale('+scale+')';
@@ -79,7 +80,7 @@ function emit(i,x,y){
       const ex=rain?(Math.random()-.5)*70:Math.cos(a)*radius,ey=rain?h+40:Math.sin(a)*radius;
       if(rain){
         const size=.74+Math.random()*.52;
-        animateNode('spark rain-heart','♥',color,bx,by,[
+        animateNode('spark rain-heart','♥',n%3===0?'var(--sky)':color,bx,by,[
           {transform:offset(size,0,0),opacity:0},{opacity:1,offset:.09},
           {opacity:1,offset:.84},{transform:offset(size,ex,ey+24),opacity:0}
         ],{duration:1700+Math.random()*450,delay:Math.random()*620,fill:'backwards',easing:'linear'});
@@ -97,10 +98,11 @@ function emit(i,x,y){
 // Use palm-relative distances, with separate contact/release thresholds for each hand.
 const tips=[8,12,16,20];
 const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
-const entryLimit=[.35,.40,.36,.36];
+const contactLimits=[[.41,.46,.42,.42],[.35,.40,.36,.36]];
 const fresh=()=>({held:-1,near:-1,since:0,lastSeen:-Infinity,releaseAt:null,previous:[]});
 let gates=[fresh(),fresh()];
 function contact(side,distances,now){
+  const left=side===0,entryLimit=contactLimits[side];
   if(now-gates[side].lastSeen>370)gates[side]=fresh();
   const g=gates[side], previous=g.previous, gap=now-g.lastSeen;
   g.lastSeen=now;g.previous=distances;
@@ -111,9 +113,9 @@ function contact(side,distances,now){
   if(g.near>=0 && nearest>=0 && distances[g.near]<=entryLimit[g.near] && distances[g.near]<=distances[nearest]+.035)nearest=g.near;
   if(g.held>=0){
     const oldGap=distances[g.held];
-    const switched=nearest>=0 && nearest!==g.held && oldGap>entryLimit[g.held] && oldGap-distances[nearest]>.13;
+    const switched=nearest>=0 && nearest!==g.held && oldGap>entryLimit[g.held] && oldGap-distances[nearest]>(left?.10:.13);
     if(!switched){
-      if(oldGap<entryLimit[g.held]+.12){g.releaseAt=null;return -1}
+      if(oldGap<entryLimit[g.held]+(left?.08:.12)){g.releaseAt=null;return -1}
       if(g.releaseAt===null)g.releaseAt=now;
       if(oldGap<entryLimit[g.held]+.26 && now-g.releaseAt<28)return -1;
     }
@@ -122,8 +124,8 @@ function contact(side,distances,now){
   if(nearest!==g.near){g.near=nearest;g.since=now}
   if(nearest<0)return -1;
   // A decisive closing motion can land in just one captured frame.
-  const quickTap=gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<.22;
-  if(!quickTap && now-g.since<22)return -1;
+  const quickTap=gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<(left?.30:.22);
+  if(!quickTap && now-g.since<(left?14:22))return -1;
   g.held=nearest;g.near=-1;return nearest;
 }
 
