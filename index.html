@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#141518">
   <title>指尖情书 · Love Notes</title>
-  <link rel="stylesheet" href="style.css?v=left-cal-1">
+  <link rel="stylesheet" href="style.css?v=instant-yes-no">
 </head>
 <body>
   <main id="stage" aria-label="指尖情书互动镜头">
@@ -16,7 +16,6 @@
       <div class="status"><i aria-hidden="true"></i><span id="mode">启动镜头</span></div>
       <div class="controls">
         <button id="sound" hidden>开启声音</button>
-        <button id="calibrate" hidden>校准左手</button>
         <button id="camera"><span>取消启动</span></button>
         <button id="help" class="icon" aria-label="玩法说明" title="玩法说明">?</button>
         <button id="full" class="icon" aria-label="全屏舞台" title="全屏舞台"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
@@ -24,14 +23,8 @@
     </header>
     <div id="notice" role="status" hidden></div>
     <p id="caption">允许使用摄像头后，画面会自动出现</p>
-    <section id="calibration" aria-label="左手动作校准" hidden>
-      <strong id="cal-step" aria-live="polite"></strong>
-      <p>只把左手放在镜头里，保持姿势，用另一只手点「记住动作」。</p>
-      <button id="capture" disabled>记住动作</button>
-      <button id="cancel-cal">取消</button>
-    </section>
     <dialog id="guide"><h2>玩法说明</h2><p>将手掌朝向镜头，用食指、中指、无名指或小指轻碰同手拇指。每个手指都有自己的惊喜，松开就能再碰一次。</p><button id="got">知道了</button></dialog>
     <div class="sr" aria-live="polite" id="announcement"></div>
   </main>
-  <script src="voice-clips.js"></script><script src="app.js?v=left-cal-1"></script>
+  <script src="voice-clips.js?v=yes-no"></script><script src="app.js?v=instant-yes-no"></script>
 </body></html>

@@ -5,11 +5,11 @@ const fingers = ['食指','中指','无名指','小指'];
 const effects = [
   ['I','I','var(--sky)'],['Love','Love','var(--blush)'],
   ['U','U','var(--sky)'],['💋','飞吻','var(--blush)'],
-  ['So','So','var(--sky)'],['Much','Much','var(--blush)'],
+  ['Yes','Yes','var(--sky)'],['No','No','var(--blush)'],
   ['♥','爱心','var(--blush)'],['♡','爱心雨','var(--blush)']
 ];
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const spokenWords=['I','love','you',null,'so','much',null,null];
+const spokenWords=['I','love','you',null,'yes','no',null,null];
 const wordBuffers=new Map();
 let voiceContext, nextWordAt=0;
 function enableVoice(){
@@ -73,14 +73,16 @@ function emit(i,x,y){
   ];
   animateNode(i>=6?'flying big-heart':'flying',word,color,reduced.matches?endX:x,reduced.matches?endY:y,frames,{duration:1550,easing:'ease-out'});
   if(!reduced.matches){
-    const rain=i===7, kiss=i===3, count=rain?24:kiss?6:12;
+    const mixedRain=i===4, rain=mixedRain||i===7, kiss=i===3, count=rain?24:kiss?6:12;
     for(let n=0;n<count;n++){
       const a=Math.random()*Math.PI*2, radius=(.12+Math.random()*.24)*Math.min(w,h);
       const bx=rain?w*(.05+Math.random()*.90):endX,by=rain?-30:endY;
       const ex=rain?(Math.random()-.5)*70:Math.cos(a)*radius,ey=rain?h+40:Math.sin(a)*radius;
       if(rain){
         const size=.74+Math.random()*.52;
-        animateNode('spark rain-heart','♥',n%3===0?'var(--sky)':color,bx,by,[
+        const star=mixedRain && n%2===0;
+        const rainColor=(star || (!mixedRain && n%3===0))?'var(--sky)':'var(--blush)';
+        animateNode('spark rain-heart',star?'★':'♥',rainColor,bx,by,[
           {transform:offset(size,0,0),opacity:0},{opacity:1,offset:.09},
           {opacity:1,offset:.84},{transform:offset(size,ex,ey+24),opacity:0}
         ],{duration:1700+Math.random()*450,delay:Math.random()*620,fill:'backwards',easing:'linear'});
@@ -91,6 +93,9 @@ function emit(i,x,y){
         ],{duration:920,delay:460+Math.random()*200,fill:'backwards',easing:'ease-out'});
       }
     }
+  }else if(i===4){
+    animateNode('spark rain-heart','★','var(--sky)',endX-62,endY-32,frames,{duration:1550});
+    animateNode('spark rain-heart','♥','var(--blush)',endX+42,endY+8,frames,{duration:1550});
   }
   $('announcement').textContent=(i<4?'左手':'右手')+fingers[i%4]+'，'+title;
 }
@@ -101,7 +106,7 @@ const connections=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],
 const contactLimits=[[.41,.46,.42,.42],[.35,.40,.36,.36]];
 const fresh=()=>({held:-1,near:-1,since:0,lastSeen:-Infinity,releaseAt:null,previous:[]});
 let gates=[fresh(),fresh()];
-function contact(side,distances,now){
+function contact(side,distances,now,quickFinger=-1){
   const left=side===0,entryLimit=contactLimits[side];
   if(now-gates[side].lastSeen>370)gates[side]=fresh();
   const g=gates[side], previous=g.previous, gap=now-g.lastSeen;
@@ -116,7 +121,7 @@ function contact(side,distances,now){
     const newInnerFinger=left && (nearest===1 || nearest===2);
     const switched=nearest>=0 && nearest!==g.held && (
       (oldGap>entryLimit[g.held] && oldGap-distances[nearest]>(left?.10:.13)) ||
-      (newInnerFinger && oldGap>.28 && oldGap-distances[nearest]>.18));
+      (newInnerFinger && oldGap>.28 && oldGap-distances[nearest]>(quickFinger===nearest?.08:.18)));
     if(!switched){
       if(oldGap<entryLimit[g.held]+(left?.08:.12)){g.releaseAt=null;return -1}
       if(g.releaseAt===null)g.releaseAt=now;
@@ -128,11 +133,11 @@ function contact(side,distances,now){
   if(nearest<0)return -1;
   // A decisive closing motion can land in just one captured frame.
   const quickTap=gap<=150 && previous[nearest]>entryLimit[nearest]+.08 && distances[nearest]<(left?.30:.22);
-  if(!quickTap && now-g.since<(left?14:22))return -1;
+  if(nearest!==quickFinger && !quickTap && now-g.since<(left?14:22))return -1;
   g.held=nearest;g.near=-1;return nearest;
 }
 
-function pinchDistances(points,world){
+function pinchDistances(points,world,side){
   // Include the pads on the last finger segments. Soft contact often leaves a visible gap between tips.
   const pad=(tip,joint,part)=>({x:tip.x+(joint.x-tip.x)*part,y:tip.y+(joint.y-tip.y)*part,
     z:(tip.z??0)+((joint.z??0)-(tip.z??0))*part});
@@ -140,10 +145,11 @@ function pinchDistances(points,world){
   const measure=hand=>{
     const palm=Math.max(gap(hand[5],hand[17]),.85*gap(hand[0],hand[9]),.0001);
     const thumbPad=pad(hand[4],hand[3],.20);
-    return tips.map(t=>{
-      const fingerPad=pad(hand[t],hand[t-1],.22);
-      return Math.min(gap(hand[4],hand[t])/palm,
-        Math.min(gap(thumbPad,hand[t]),gap(hand[4],fingerPad),gap(thumbPad,fingerPad))/palm+.025);
+    return tips.map((t,f)=>{
+      const inner=side===0 && (f===1 || f===2);
+      const fingerPad=pad(hand[t],hand[t-1],inner?.45:.22);
+      const padGap=Math.min(gap(thumbPad,hand[t]),gap(hand[4],fingerPad),gap(thumbPad,fingerPad));
+      return Math.min(gap(hand[4],hand[t])/palm,padGap/palm+.025);
     });
   };
   const imageGap=measure(points);
@@ -161,83 +167,32 @@ function fingerBends(hand){
     return Math.max(0,1-length(hand[t-3],hand[t])/Math.max(.00001,chain));
   });
 }
-const calKey='fingertip-left-poses-v1';
-function loadProfile(){
-  try{
-    const data=JSON.parse(localStorage.getItem(calKey));
-    if(['Left','Right'].includes(data?.label) && data.poses?.length===3 &&
-        data.poses.every(v=>Array.isArray(v)&&v.length===8&&v.every(Number.isFinite)))return data;
-  }catch{}
-  return null;
-}
-let leftProfile=loadProfile(),training=null,waitForOpen=false;
-const stepNames=['张开左手，分开五指','用左手中指碰拇指','用左手无名指碰拇指'];
-function poseError(a,b){
-  // Clip distant fingers' gaps so one stretched pinky cannot dominate the match.
-  return Math.sqrt(a.reduce((sum,n,i)=>{
-    const delta=i<4?Math.min(n,1.3)-Math.min(b[i],1.3):1.6*(n-b[i]);
-    return sum+delta*delta;
-  },0)/8);
-}
-function leftScores(gaps,bends,profile){
+// Keep only a short window of the current left hand; no enrollment or saved pose.
+let leftMotion=[];
+function leftContact(gaps,bends,now){
+  leftMotion=leftMotion.filter(sample=>now>sample.time && now-sample.time<=150);
   const scores=gaps.slice();
+  let quickFinger=-1;
   for(const f of [1,2]){
-    const other=Math.max(...bends.filter((_,i)=>i!==f));
-    const bendLead=Math.max(0,Math.min(1,(bends[f]-other)/.30));
-    if(gaps[f]<.64)scores[f]-=.18*bendLead;
-  }
-  if(profile){
-    const pose=gaps.concat(bends);
-    const errors=profile.poses.map(ref=>poseError(pose,ref));
-    const f=errors[1]<=errors[2]?1:2;
-    if(errors[f]<.19 && errors[f]+.045<Math.min(errors[0],errors[3-f]) &&
-       gaps[f]<profile.poses[f][f]+.16){
-      // The calibrated finger wins even if its neighbour is also curled.
-      for(let j=0;j<4;j++)scores[j]=j===f?.06:Math.max(.34,scores[j]);
+    if(gaps[f]>.60)continue;
+    const peers=[0,1,2,3].filter(j=>j!==f);
+    const extraBend=Math.max(0,bends[f]-Math.max(...peers.map(j=>bends[j])));
+    let closing=0, closingLead=0;
+    for(const sample of leftMotion){
+      const travel=sample.gaps[f]-gaps[f];
+      const peerTravel=Math.max(0,...peers.map(j=>sample.gaps[j]-gaps[j]));
+      closing=Math.max(closing,travel);
+      closingLead=Math.max(closingLead,travel-peerTravel);
     }
+    // Prioritise the finger that actually moves to the thumb over a curled neighbour.
+    scores[f]-=Math.min(.18,.62*extraBend)+Math.min(.12,.38*closingLead);
+    if(gaps[f]<.49 && closing>.18 && (closingLead>.09 || extraBend>.15) &&
+       (quickFinger<0 || scores[f]<scores[quickFinger]))quickFinger=f;
   }
-  return scores;
+  leftMotion.push({time:now,gaps});
+  const clearTap=quickFinger>=0 && scores.every((s,i)=>i===quickFinger || s>scores[quickFinger]+.08);
+  return contact(0,scores,now,clearTap?quickFinger:-1);
 }
-function endTraining(){
-  training=null;$('calibration').hidden=true;$('caption').hidden=false;
-  gates=[fresh(),fresh()];
-}
-function observePose(pose,label,now){
-  const samples=training.samples;
-  if(!pose || (samples.length && (now-samples.at(-1).time>360 || poseError(pose,samples[0].pose)>.12)))samples.length=0;
-  if(pose){
-    samples.push({pose,label,time:now});
-    while(samples.length>1 && now-samples[0].time>500)samples.shift();
-  }
-  const ready=samples.length>=3 && now-samples[0].time>=160;
-  $('capture').disabled=!ready;
-}
-$('calibrate').onclick=()=>{
-  notice('');training={poses:[],samples:[]};$('capture').disabled=true;
-  $('calibration').hidden=false;$('caption').hidden=true;$('cal-step').textContent='1 / 3 · '+stepNames[0];
-};
-$('cancel-cal').onclick=endTraining;
-$('capture').onclick=()=>{
-  if(!training || $('capture').disabled)return;
-  const samples=training.samples;
-  if(!samples.length || performance.now()-samples.at(-1).time>450)return;
-  const pose=samples[0].pose.map((_,i)=>samples.reduce((sum,s)=>sum+s.pose[i],0)/samples.length);
-  const step=training.poses.length;
-  if(step===0 && pose.slice(0,4).some(v=>v<.48)){
-    $('cal-step').textContent='请把拇指与其他四指张开，再记一次';return;
-  }
-  if(step>0 && (poseError(pose,training.poses[0])<.10 ||
-     (step===2 && poseError(pose,training.poses[1])<.09) ||
-     (pose[step]>training.poses[0][step]-.10 && pose[step+4]<training.poses[0][step+4]+.08))){
-    $('cal-step').textContent=stepNames[step]+'，保持住再记一次';return;
-  }
-  if(step===0)training.label=samples.filter(s=>s.label==='Right').length>samples.length/2?'Right':'Left';
-  training.poses.push(pose);training.samples=[];$('capture').disabled=true;
-  if(step<2){$('cal-step').textContent=(step+2)+' / 3 · '+stepNames[step+1];return}
-  leftProfile={label:training.label,poses:training.poses};
-  try{localStorage.setItem(calKey,JSON.stringify(leftProfile))}catch{}
-  endTraining();waitForOpen=true;
-};
 function drawHands(result,now){
   const w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
   if(overlay.width!==Math.round(w*dpr)||overlay.height!==Math.round(h*dpr)){
@@ -245,24 +200,15 @@ function drawHands(result,now){
   }
   pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);
   const scale=Math.max(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;
-  if(training && result.landmarks.length!==1)observePose(null,null,now);
   for(let hand=0;hand<result.landmarks.length;hand++){
     const landmarks=result.landmarks[hand];
     // Tasks Vision labels the source frame. Mirroring applies only to display coordinates.
     const label=result.handedness[hand][0].categoryName;
-    const side=label===(leftProfile?.label??'Left')?0:1;
+    const side=label==='Left'?0:1;
     const points=landmarks.map(p=>({x:(w-vw)/2+(1-p.x)*vw,y:(h-vh)/2+p.y*vh}));
     const world=result.worldLandmarks?.[hand];
-    const gaps=pinchDistances(points,world);
-    let chosen=-1;
-    if(training){
-      if(result.landmarks.length===1)observePose(gaps.concat(fingerBends(world??points)),label,now);
-    }else if(side===0){
-      const bends=fingerBends(world??points);
-      if(waitForOpen){
-        if(poseError(gaps.concat(bends),leftProfile.poses[0])<.20 || Math.min(...gaps)>.68)waitForOpen=false;
-      }else chosen=contact(0,leftScores(gaps,bends,leftProfile),now);
-    }else chosen=contact(1,gaps,now);
+    const gaps=pinchDistances(points,world,side);
+    const chosen=side===0?leftContact(gaps,fingerBends(world??points),now):contact(1,gaps,now);
     const xs=points.map(p=>p.x);
     const silver=pen.createLinearGradient(Math.min(...xs),0,Math.max(...xs)+1,0);
     silver.addColorStop(0,'#a3adb8');silver.addColorStop(.42,'#f8fafc');
@@ -274,19 +220,31 @@ function drawHands(result,now){
     pen.strokeStyle=silver;pen.lineWidth=2.5;pen.stroke();
     pen.strokeStyle='#687381';pen.lineWidth=1.2;pen.fillStyle='#eff3f7';
     for(const p of points){pen.beginPath();pen.arc(p.x,p.y,3.6,0,Math.PI*2);pen.fill();pen.stroke()}
+    if(side===1){
+      pen.font='italic bold 24px Georgia, serif';pen.textAlign='center';pen.lineJoin='round';
+      const near=Math.abs(points[8].x-points[12].x)<45 && Math.abs(points[8].y-points[12].y)<28;
+      for(const f of [0,1]){
+        const p=points[tips[f]],word=effects[4+f][0];
+        if(p.x<0||p.x>w||p.y<0||p.y>h)continue;
+        const x=Math.max(24,Math.min(w-24,p.x));
+        const y=Math.max(25,Math.min(h-7,p.y+(near && f===1?25:-12)));
+        pen.lineWidth=4;pen.strokeStyle='#233045';pen.strokeText(word,x,y);
+        pen.fillStyle=f===0?'#c4e6ff':'#ffdae4';pen.fillText(word,x,y);
+      }
+    }
     if(chosen>=0){
       const p=points[tips[chosen]];
       emit(side*4+chosen,Math.max(28,Math.min(w-28,p.x)),Math.max(23,p.y-12));
     }
   }
-  const caption=waitForOpen?'已校准，请张开左手后再轻碰':result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
+  const caption=result.landmarks.length?'用指尖轻碰同手拇指':'请将手掌朝向镜头';
   if($('caption').textContent!==caption)$('caption').textContent=caption;
 }
 let detector,stream,frame=0,epoch=0,lastTime=-1,lastRun=0,loading=false;
 function notice(s){$('notice').textContent=s;$('notice').hidden=!s}
 function buttonText(s){$('camera').querySelector('span').textContent=s}
 function stop(){
-  endTraining();waitForOpen=false;$('calibrate').hidden=true;
+  leftMotion=[];
   epoch++;loading=false;cancelAnimationFrame(frame);
   stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
   detector?.close();detector=null;gates=[fresh(),fresh()];lastTime=-1;lastRun=0;
@@ -324,7 +282,7 @@ async function start(){
     try{model=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...options.baseOptions,delegate:'GPU'}})}
     catch{if(ticket!==epoch)return;model=await HandLandmarker.createFromOptions(files,options)}
     if(ticket!==epoch){model.close();return}
-    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';$('calibrate').hidden=false;frame=requestAnimationFrame(loop);
+    detector=model;loading=false;buttonText('关闭摄像头');$('mode').textContent='实时追踪';frame=requestAnimationFrame(loop);
   }catch(e){
     if(ticket!==epoch)return;stop();
     notice(phase==='model'?'手部模型加载失败，请使用新版 Chrome 或 Edge 重试。':
